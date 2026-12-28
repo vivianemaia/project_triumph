@@ -15,6 +15,7 @@
 
       <section id="gameScreen" class="game-screen" data-view="home" aria-label="Pai e Filho, jogo de moto">
         <img id="screenArt" class="screen-art" src="1000149677.jpg" alt="Pai e filho em uma moto vermelha em uma estrada pixel-art">
+        <canvas id="gameCanvas" class="game-canvas" aria-hidden="true"></canvas>
 
         <div class="home-controls" aria-label="Menu principal">
           <button class="hotspot hotspot--top-score" data-action="scores" aria-label="Ver ranking"></button>
@@ -34,14 +35,16 @@
         </div>
 
         <div class="game-controls" aria-label="Controles do jogo">
-          <button class="hotspot hotspot--pause" data-action="pause" aria-label="Pausar jogo"></button>
-          <button class="hotspot hotspot--game-sound" data-action="sound" aria-label="Alternar som" aria-pressed="false"></button>
-          <button class="hotspot hotspot--brake" data-action="brake" aria-label="Frear"></button>
-          <button class="hotspot hotspot--jump" data-action="jump" aria-label="Pular"></button>
-          <button class="hotspot hotspot--accelerate" data-action="accelerate" aria-label="Acelerar"></button>
-          <button class="hotspot hotspot--lane-left" data-action="left" aria-label="Mudar para a faixa da esquerda"></button>
-          <button class="hotspot hotspot--go" data-action="accelerate" aria-label="Acelerar"></button>
-          <button class="hotspot hotspot--lane-right" data-action="right" aria-label="Mudar para a faixa da direita"></button>
+          <button class="game-control game-control--pause" data-action="pause" aria-label="Pausar jogo">II</button>
+          <button class="game-control game-control--game-sound" data-action="sound" aria-label="Alternar som" aria-pressed="false">♪</button>
+          <div class="control-pad">
+            <button class="game-control game-control--brake" data-action="brake" aria-label="Frear">FREAR</button>
+            <button class="game-control game-control--jump" data-action="jump" aria-label="Pular">PULAR</button>
+            <button class="game-control game-control--accelerate" data-action="accelerate" aria-label="Acelerar">ACELERAR</button>
+            <button class="game-control game-control--lane-left" data-action="left" aria-label="Mudar para a faixa da esquerda">←</button>
+            <button class="game-control game-control--go" data-action="accelerate" aria-label="Acelerar">ACELERAR</button>
+            <button class="game-control game-control--lane-right" data-action="right" aria-label="Mudar para a faixa da direita">→</button>
+          </div>
         </div>
 
         <section id="liveHud" class="live-hud" hidden aria-label="Placar da partida">
