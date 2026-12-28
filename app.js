@@ -19,7 +19,7 @@ const supabaseClient = window.supabase && window.PAI_FILHO_SUPABASE
 const modes = {
   jump: { label: "Saltos", prompt: "Desvie dos obstáculos com Pular ou Espaço." },
   road: { label: "Rodovia", prompt: "Use as setas para trocar de faixa e desviar." },
-  mountain: { label: "Serra", prompt: "Acelere, pule os obstáculos e pegue moedas." },
+  mountain: { label: "Serra", prompt: "Acelere para subir as colinas e pegue moedas." },
 };
 
 const canvasWidth = 360;
@@ -28,17 +28,29 @@ gameCanvas.width = canvasWidth;
 gameCanvas.height = canvasHeight;
 gameContext.imageSmoothingEnabled = false;
 
-const riderSprites = {
-  Pai: new Image(),
-  Filho: new Image(),
+const riderSpriteSources = {
+  Pai: {
+    side: "1000149696_pai_motorista.png",
+    rear: "1000149687_pai_motorista.png",
+  },
+  Filho: {
+    side: "1798407362217_filho_motorista.png",
+    rear: "1798407450530_filho_motorista.png",
+  },
 };
-riderSprites.Pai.src = "1000149687_pai_motorista.png";
-riderSprites.Filho.src = "1798407450530_filho_motorista.png";
-Object.entries(riderSprites).forEach(([player, image]) => {
-  image.onerror = () => {
-    console.error(`Não foi possível carregar o sprite do piloto ${player}.`);
-    if (state.view === "game") announce("Não foi possível carregar a imagem da moto.");
-  };
+const riderSprites = {
+  Pai: { side: new Image(), rear: new Image() },
+  Filho: { side: new Image(), rear: new Image() },
+};
+Object.entries(riderSpriteSources).forEach(([player, views]) => {
+  Object.entries(views).forEach(([view, source]) => {
+    const image = riderSprites[player][view];
+    image.onerror = () => {
+      console.error(`Não foi possível carregar o sprite ${view} do piloto ${player}.`);
+      if (state.view === "game") announce("Não foi possível carregar a imagem da moto.");
+    };
+    image.src = source;
+  });
 });
 
 const difficultyOrder = ["FÁCIL", "NORMAL", "DIFÍCIL"];
@@ -217,8 +229,8 @@ function startGame() {
   routeBanner.textContent = state.mode === "road"
     ? "BR-101 • TROQUE DE FAIXA"
     : state.mode === "jump"
-      ? "SALTOS • PULE OS OBSTÁCULOS"
-      : "SERRA • PULE E COLETE MOEDAS";
+      ? "SALTOS • PULE AS PEDRAS"
+      : "SERRA • SUBA E PEGUE MOEDAS";
   updateHud();
   drawGame();
   announce(`${modes[state.mode].label}. ${modes[state.mode].prompt}`);
@@ -255,21 +267,35 @@ function updateJump(elapsed) {
 function updateObstacles(elapsed) {
   state.obstacleTimer -= elapsed;
   if (state.obstacleTimer <= 0) {
-    const coin = Math.random() < 0.38;
-    state.obstacles.push({
-      type: coin ? "coin" : "hazard",
-      lane: state.mode === "road" ? Math.floor(Math.random() * 3) : 1,
-      progress: 0,
-      resolved: false,
-    });
+    const type = Math.random() < (state.mode === "mountain" ? 0.58 : 0.42) ? "coin" : "hazard";
+    state.obstacles.push(state.mode === "road"
+      ? {
+          type,
+          lane: Math.floor(Math.random() * 3),
+          progress: 0,
+          resolved: false,
+        }
+      : {
+          type,
+          x: canvasWidth + 36,
+          altitude: Math.random() * (state.mode === "jump" ? 25 : 36),
+          resolved: false,
+        });
     state.obstacleTimer = Math.max(0.9, 1.8 - state.speed / 190) + Math.random() * 0.45;
   }
 
   state.obstacles.forEach((obstacle) => {
-    obstacle.progress += elapsed * (0.28 + state.speed / 260);
-    if (obstacle.resolved || obstacle.progress < 0.88) return;
-    obstacle.resolved = true;
-    if (obstacle.lane !== (state.mode === "road" ? state.lane : 1)) return;
+    if (state.mode === "road") {
+      obstacle.progress += elapsed * (0.28 + state.speed / 260);
+      if (obstacle.resolved || obstacle.progress < 0.88) return;
+      obstacle.resolved = true;
+      if (obstacle.lane !== state.lane) return;
+    } else {
+      obstacle.x -= state.speed * 2.7 * elapsed;
+      if (obstacle.resolved || obstacle.x > 150) return;
+      obstacle.resolved = true;
+    }
+
     if (obstacle.type === "coin") {
       state.coins += 1;
     } else if (state.jumpHeight < 38) {
@@ -278,7 +304,9 @@ function updateObstacles(elapsed) {
       announce("Obstáculo! Acelere para recuperar velocidade.");
     }
   });
-  state.obstacles = state.obstacles.filter((obstacle) => obstacle.progress < 1.08);
+  state.obstacles = state.mode === "road"
+    ? state.obstacles.filter((obstacle) => obstacle.progress < 1.08)
+    : state.obstacles.filter((obstacle) => obstacle.x > -60);
 }
 
 function roadCenterAt(progress) {
@@ -337,6 +365,11 @@ function drawSky(ctx, palette) {
 }
 
 function drawScenery(ctx, palette) {
+  if (state.mode !== "road") {
+    drawSideScenery(ctx, palette);
+    return;
+  }
+
   ctx.fillStyle = palette.far;
   ctx.beginPath();
   ctx.moveTo(0, 205);
@@ -352,30 +385,82 @@ function drawScenery(ctx, palette) {
 
   ctx.fillStyle = palette.near;
   ctx.fillRect(0, 205, canvasWidth, canvasHeight - 205);
-  if (state.mode === "road") {
-    const shift = Math.floor(state.scroll * 0.22) % 52;
-    for (let index = 0; index < 9; index += 1) {
-      const x = index * 52 - shift;
-      const height = 22 + (index * 19) % 44;
-      ctx.fillStyle = index % 2 ? "#354559" : "#465668";
-      ctx.fillRect(x, 205 - height, 38, height);
-      ctx.fillStyle = "#f4c877";
-      for (let windowY = 0; windowY < height - 8; windowY += 12) {
-        ctx.fillRect(x + 7, 210 - height + windowY, 5, 5);
-        ctx.fillRect(x + 23, 210 - height + windowY, 5, 5);
-      }
+  const shift = Math.floor(state.scroll * 0.22) % 52;
+  for (let index = 0; index < 9; index += 1) {
+    const x = index * 52 - shift;
+    const height = 22 + (index * 19) % 44;
+    ctx.fillStyle = index % 2 ? "#354559" : "#465668";
+    ctx.fillRect(x, 205 - height, 38, height);
+    ctx.fillStyle = "#f4c877";
+    for (let windowY = 0; windowY < height - 8; windowY += 12) {
+      ctx.fillRect(x + 7, 210 - height + windowY, 5, 5);
+      ctx.fillRect(x + 23, 210 - height + windowY, 5, 5);
     }
-    return;
+  }
+}
+
+function drawSideScenery(ctx) {
+  drawRidge(ctx, "#4c8ca0", 276, 45, state.scroll * 0.08);
+  drawRidge(ctx, "#327254", 326, 35, state.scroll * 0.2);
+  ctx.fillStyle = "#285a43";
+  ctx.fillRect(0, 318, canvasWidth, 110);
+
+  for (let layer = 0; layer < 2; layer += 1) {
+    const step = layer === 0 ? 56 : 78;
+    const shift = (state.scroll * (layer === 0 ? 0.32 : 0.18)) % step;
+    for (let index = -1; index < 8; index += 1) {
+      const x = index * step - shift;
+      const base = layer === 0 ? 406 : 388;
+      const size = layer === 0 ? 37 : 55;
+      const color = layer === 0 ? "#1b4938" : "#246047";
+      drawSidePine(ctx, x, base, size, color);
+    }
   }
 
-  const shift = Math.floor(state.scroll * 0.45) % 74;
-  for (let y = 228; y < 650; y += 74) {
-    const progress = (y - 210) / 430;
-    const treeSize = 9 + progress * 17;
-    const sideOffset = 18 + progress * 58;
-    const center = roadCenterAt(progress);
-    drawTree(ctx, center - sideOffset - treeSize, y - shift % 74, treeSize, "#28553f");
-    drawTree(ctx, center + sideOffset + treeSize, y - shift % 74, treeSize, "#28553f");
+  if (state.mode === "jump") drawFence(ctx, 402);
+}
+
+function drawRidge(ctx, color, baseY, height, offset) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, 420);
+  for (let x = 0; x <= canvasWidth; x += 8) {
+    const wave = Math.sin((x + offset) / 37) + Math.sin((x + offset) / 19) * 0.35;
+    ctx.lineTo(x, baseY - wave * height * 0.45);
+  }
+  ctx.lineTo(canvasWidth, 420);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawSidePine(ctx, x, baseY, size, color) {
+  ctx.fillStyle = "#684833";
+  ctx.fillRect(x - size * 0.07, baseY - size * 0.25, size * 0.14, size * 0.25);
+  ctx.fillStyle = color;
+  for (let tier = 0; tier < 3; tier += 1) {
+    const tierWidth = size * (1 - tier * 0.22);
+    const top = baseY - size + tier * size * 0.24;
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x - tierWidth / 2, top + size * 0.38);
+    ctx.lineTo(x + tierWidth / 2, top + size * 0.38);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawFence(ctx, y) {
+  const spacing = 68;
+  const shift = (state.scroll * 0.75) % spacing;
+  ctx.fillStyle = "#855a35";
+  ctx.fillRect(0, y, canvasWidth, 6);
+  ctx.fillRect(0, y + 20, canvasWidth, 6);
+  for (let index = -1; index < 7; index += 1) {
+    const x = index * spacing - shift;
+    ctx.fillRect(x, y - 10, 7, 40);
+    ctx.fillStyle = "#b7834a";
+    ctx.fillRect(x + 2, y - 7, 2, 31);
+    ctx.fillStyle = "#855a35";
   }
 }
 
@@ -388,6 +473,15 @@ function drawTree(ctx, x, y, size, color) {
 }
 
 function drawRoad(ctx, palette) {
+  if (state.mode === "jump") {
+    drawSaltosRoad(ctx, palette);
+    return;
+  }
+  if (state.mode === "mountain") {
+    drawMountainTrail(ctx);
+    return;
+  }
+
   const top = 210;
   const bottom = canvasHeight;
   const topCenter = roadCenterAt(0);
@@ -436,7 +530,93 @@ function drawRoad(ctx, palette) {
   }
 }
 
+function drawSaltosRoad(ctx, palette) {
+  ctx.fillStyle = "#3e7647";
+  ctx.fillRect(0, 428, canvasWidth, canvasHeight - 428);
+  ctx.fillStyle = "#b37a43";
+  ctx.fillRect(0, 420, canvasWidth, 8);
+  ctx.fillStyle = "#43434a";
+  ctx.fillRect(0, 428, canvasWidth, 82);
+  ctx.fillStyle = "#262b31";
+  ctx.fillRect(0, 510, canvasWidth, 8);
+  ctx.fillStyle = "#f4c854";
+  ctx.fillRect(0, 425, canvasWidth, 3);
+  ctx.fillRect(0, 508, canvasWidth, 3);
+
+  const dashSpacing = 112;
+  const dashShift = (state.scroll * 1.8) % dashSpacing;
+  ctx.fillStyle = palette.line;
+  for (let index = -1; index < 5; index += 1) {
+    ctx.fillRect(index * dashSpacing - dashShift, 465, 54, 6);
+  }
+
+  const flowerShift = (state.scroll * 1.25) % 73;
+  for (let index = -1; index < 7; index += 1) {
+    const x = index * 73 - flowerShift;
+    const y = 550 + (index % 2) * 23;
+    ctx.fillStyle = index % 2 ? "#f5d166" : "#df7c59";
+    ctx.fillRect(x, y, 4, 4);
+    ctx.fillStyle = "#b7d078";
+    ctx.fillRect(x - 2, y + 4, 3, 10);
+  }
+}
+
+function sideGroundAt(x) {
+  if (state.mode !== "mountain") return 428;
+  const worldX = x + state.scroll * 1.25;
+  return 432 - Math.sin(worldX / 138) * 31 - Math.sin(worldX / 54) * 8;
+}
+
+function drawMountainTrail(ctx) {
+  ctx.fillStyle = "#744a38";
+  ctx.beginPath();
+  ctx.moveTo(0, sideGroundAt(0));
+  for (let x = 0; x <= canvasWidth; x += 6) {
+    ctx.lineTo(x, sideGroundAt(x));
+  }
+  ctx.lineTo(canvasWidth, canvasHeight);
+  ctx.lineTo(0, canvasHeight);
+  ctx.closePath();
+  ctx.fill();
+
+  [42, 78, 118].forEach((depth, index) => {
+    ctx.strokeStyle = index % 2 ? "#985b3e" : "#5c3a32";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    for (let x = 0; x <= canvasWidth; x += 8) {
+      const y = Math.min(canvasHeight, sideGroundAt(x) + depth + Math.sin((x + state.scroll) / 34) * 5);
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  });
+
+  ctx.strokeStyle = "#315d3d";
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  for (let x = 0; x <= canvasWidth; x += 6) {
+    const y = sideGroundAt(x);
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "#73a64b";
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  for (let x = 0; x <= canvasWidth; x += 6) {
+    const y = sideGroundAt(x) - 4;
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
 function drawObstacle(ctx, obstacle) {
+  if (state.mode !== "road") {
+    drawSideObstacle(ctx, obstacle);
+    return;
+  }
+
   const progress = Math.min(obstacle.progress, 1);
   const y = 210 + progress * 385;
   const laneGap = 18 + progress * 75;
@@ -476,7 +656,56 @@ function drawObstacle(ctx, obstacle) {
   }
 }
 
+function drawSideObstacle(ctx, obstacle) {
+  const ground = sideGroundAt(obstacle.x);
+  if (obstacle.type === "coin") {
+    const centerY = ground - 54 - obstacle.altitude;
+    if (state.mode === "jump") {
+      ctx.fillStyle = "#a65a13";
+      ctx.beginPath();
+      ctx.arc(obstacle.x, centerY + 2, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffd343";
+      ctx.beginPath();
+      ctx.arc(obstacle.x, centerY, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff0a8";
+      ctx.fillRect(obstacle.x - 2, centerY - 6, 3, 12);
+    } else {
+      ctx.fillStyle = "#a65a13";
+      ctx.beginPath();
+      ctx.arc(obstacle.x, centerY + 2, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffd343";
+      ctx.beginPath();
+      ctx.arc(obstacle.x, centerY, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff0a8";
+      ctx.fillRect(obstacle.x - 2, centerY - 5, 3, 10);
+    }
+    return;
+  }
+
+  const size = 22;
+  ctx.fillStyle = "#443c38";
+  ctx.beginPath();
+  ctx.moveTo(obstacle.x - size, ground);
+  ctx.lineTo(obstacle.x - size * 0.72, ground - size * 0.78);
+  ctx.lineTo(obstacle.x - size * 0.2, ground - size);
+  ctx.lineTo(obstacle.x + size * 0.68, ground - size * 0.72);
+  ctx.lineTo(obstacle.x + size, ground);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#8c7661";
+  ctx.fillRect(obstacle.x - 7, ground - 17, 7, 4);
+}
+
 function drawRider(ctx) {
+  if (state.mode !== "road") {
+    drawSideRider(ctx);
+    return;
+  }
+
   const laneGap = 18 + 0.9 * 75;
   const center = roadCenterAt(0.9) + (state.lanePosition - 1) * laneGap;
   const bob = Math.sin(state.scroll * 0.08) * 2;
@@ -487,7 +716,7 @@ function drawRider(ctx) {
   ctx.fillStyle = "rgba(12, 24, 34, 0.38)";
   ctx.fillRect(center - 27, 530, 54, 7);
 
-  const image = riderSprites[state.player];
+  const image = riderSprites[state.player].rear;
   if (image.complete && image.naturalWidth) {
     ctx.drawImage(image, 700, 32, 900, 1650, x, y, width, height);
     return;
@@ -501,11 +730,43 @@ function drawRider(ctx) {
   ctx.fillRect(center - 25, y + 176, 50, 25);
 }
 
+function drawSideRider(ctx) {
+  const playerX = 22;
+  const width = 160;
+  const height = 120;
+  const ground = sideGroundAt(playerX + width * 0.58);
+  const bob = state.mode === "jump" ? Math.sin(state.scroll * 0.08) * 1.5 : 0;
+  const image = riderSprites[state.player].side;
+  const slope = state.mode === "mountain"
+    ? Math.atan2(sideGroundAt(playerX + width) - sideGroundAt(playerX), width)
+    : 0;
+
+  ctx.fillStyle = "rgba(12, 24, 34, 0.32)";
+  ctx.fillRect(playerX + 35, ground + 3, 94, 5);
+  ctx.save();
+  ctx.translate(playerX + width / 2, ground - height * 0.08 - state.jumpHeight + bob);
+  ctx.rotate(slope);
+  if (image.complete && image.naturalWidth) {
+    ctx.drawImage(image, 124, 136, 2028, 1524, -width / 2, -height * 0.92, width, height);
+  } else {
+    ctx.fillStyle = "#182536";
+    ctx.fillRect(-width / 2 + 20, -height * 0.62, width * 0.72, height * 0.42);
+    ctx.fillStyle = "#d83332";
+    ctx.fillRect(-width / 2 + 48, -height * 0.46, width * 0.48, height * 0.18);
+    ctx.fillStyle = "#101820";
+    ctx.beginPath();
+    ctx.arc(-width / 2 + 42, -height * 0.1, 15, 0, Math.PI * 2);
+    ctx.arc(width / 2 - 25, -height * 0.1, 15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function updateHud() {
   const distance = Math.floor(state.distance);
   distanceDisplay.textContent = `${distance} m`;
   recordDisplay.textContent = `REC. ${Math.max(state.record, distance)} m`;
-  coinsDisplay.textContent = `Moedas ${state.coins}`;
+  coinsDisplay.textContent = `${state.mode === "jump" ? "Estrelas" : "Moedas"} ${state.coins}`;
   speedDisplay.textContent = `${Math.round(state.speed)} km/h`;
   liveBottomSpeed.textContent = `${Math.round(state.speed)} KM/H`;
 }
@@ -534,8 +795,9 @@ function finishGame(showSummary = true) {
     announce("Você voltou ao menu principal.");
     return;
   }
+  const collectibleName = state.mode === "jump" ? "estrelas" : "moedas";
   openModal(isRecord ? "NOVO RECORDE!" : "VIAGEM ENCERRADA", `
-    <p>${escapeHtml(state.nickname || "Piloto")}, vocês percorreram <strong>${score} m</strong> e encontraram <strong>${state.coins} moedas</strong>.</p>
+    <p>${escapeHtml(state.nickname || "Piloto")}, vocês percorreram <strong>${score} m</strong> e encontraram <strong>${state.coins} ${collectibleName}</strong>.</p>
     <div class="modal__actions">
       <button class="pixel-button pixel-button--gold" data-action="restart">JOGAR DE NOVO</button>
       <button class="pixel-button" data-action="close-modal">VOLTAR AO MENU</button>
@@ -578,7 +840,7 @@ function resumeGame() {
 function showHelp() {
   openModal("COMO JOGAR", `
     <p>Escolha quem pilota no botão <strong>Dupla</strong>. Depois toque em <strong>Saltos</strong>, <strong>Rodovia</strong> ou <strong>Serra</strong> para começar direto com esse piloto.</p>
-    <p>Em Saltos e Serra, toque em <strong>Pular</strong> ou aperte <strong>Espaço</strong> para saltar os obstáculos; mantenha <strong>Acelerar</strong> pressionado para ganhar velocidade.</p>
+    <p>Em Saltos, toque em <strong>Pular</strong> ou aperte <strong>Espaço</strong> para saltar as pedras; um segundo toque no ar faz um salto duplo. Na Serra, acelere para subir as colinas e use o freio para controlar a moto.</p>
     <p>Na Rodovia, use <strong>←</strong> e <strong>→</strong> ou os botões na tela para trocar de faixa. O jogo também funciona por toque no celular.</p>
     <p>Faça a maior distância possível. O recorde local fica neste navegador; resultados concluídos também podem aparecer no ranking online.</p>
     <div class="modal__actions"><button class="pixel-button pixel-button--gold" data-action="close-modal">ENTENDI</button></div>`);
