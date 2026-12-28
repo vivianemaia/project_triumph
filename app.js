@@ -261,7 +261,8 @@ async function submitScore(entry) {
     announce(`Resultado enviado ao ranking online como ${playerName}.`);
   } catch (error) {
     console.error("Não foi possível enviar o resultado ao Supabase.", error);
-    setScoreStatus("Não foi possível enviar ao ranking online. Recorde mantido localmente.", "is-error");
+    const reason = error && error.message ? ` (${error.message})` : "";
+setScoreStatus(`Não foi possível enviar ao ranking online${reason}. Recorde mantido localmente.`, "is-error");
     announce("Resultado mantido neste navegador; não foi possível enviá-lo ao ranking online.");
   } finally {
     entry.sending = false;
@@ -282,7 +283,23 @@ function flushPendingScore() {
   state.pendingScore.playerName = getPlayerDisplayName();
   void submitScore(state.pendingScore);
 }
-
+async function syncExistingScoresName(name) {
+  const cleanName = normalizeNickname(name);
+  if (!supabaseClient || !cleanName) return;
+  try {
+    const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+    if (sessionError || !sessionData?.session?.user) return;
+    const { error } = await supabaseClient
+      .from("scores")
+      .update({ player_name: cleanName })
+      .eq("player_id", sessionData.session.user.id);
+    if (error) {
+      console.error("Não foi possível atualizar o nome nas pontuações anteriores.", error);
+    }
+  } catch (error) {
+    console.error("Erro ao atualizar o nome nas pontuações anteriores.", error);
+  }
+}
 function startGame() {
   if (!state.mode || !modes[state.mode]) return;
   cancelAnimationFrame(state.animationFrame);
@@ -1342,6 +1359,7 @@ function act(action, mode) {
     syncNicknameFromModal("#nickname");
     savePreferences();
     syncPlayerLabel();
+    void syncExistingScoresName(state.nickname);
     if (modal.open) modal.close();
     announce(`${getPlayerDisplayName()} salvo como piloto.`);
     return;
@@ -1352,17 +1370,34 @@ function act(action, mode) {
       state.pendingScore.playerName = getPlayerDisplayName();
       void submitScore(state.pendingScore);
     }
+    void syncExistingScoresName(state.nickname);
     return;
   }
-  if (action === "pause") return pauseGame();
-  if (action === "resume") return resumeGame();
-  if (action === "menu") return finishGame(false);
+  if (action === "menu") return finishGame(true);
   if (action === "restart") {
+    if (state.view === "paused" && Math.floor(state.distance) > 0) {
+      const runScore = Math.floor(state.distance);
+      if (runScore > state.record) {
+        state.record = runScore;
+        safeRecordSave();
+      }
+      state.pendingScore = {
+        playerName: getPlayerDisplayName(),
+        mode: state.mode,
+        distance: runScore,
+        coins: state.coins,
+        difficulty: state.difficulty,
+        sent: false,
+        sending: false,
+      };
+    }
     flushPendingScore();
     if (modal.open) modal.close();
     return startGame();
   }
-  if (action === "accelerate") {
+  if (action === "pause") return pauseGame();
+  if (action === "resume") return resumeGame();
+    if (action === "accelerate") {
     if (state.view !== "game") return;
     state.speed = Math.min(state.speed + 8, speedProfiles[state.difficulty].cap);
     updateHud();
