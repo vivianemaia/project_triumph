@@ -33,3 +33,12 @@ create policy "Players can submit their own scores"
   for insert
   to authenticated
   with check ((select auth.uid()) = player_id);
+grant update (player_name) on table public.scores to authenticated;
+
+drop policy if exists "Players can update their own player_name" on public.scores;
+create policy "Players can update their own player_name"
+  on public.scores
+  for update
+  to authenticated
+  using ((select auth.uid()) = player_id)
+  with check ((select auth.uid()) = player_id);
